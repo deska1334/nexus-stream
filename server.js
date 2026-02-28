@@ -12,10 +12,10 @@ app.use(express.json());
 const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: "*" } });
 
-const SECRET = "SUPER_SECRET_KEY";
-const users = [];
+const SECRET = process.env.JWT_SECRET || "SUPER_SECRET_KEY";
+const users = []; // Pour production, remplacer par MongoDB
 
-// REGISTER
+// AUTH
 app.post("/register", async (req, res) => {
   const { username, password } = req.body;
   const hashed = await bcrypt.hash(password, 10);
@@ -23,7 +23,6 @@ app.post("/register", async (req, res) => {
   res.json({ success: true });
 });
 
-// LOGIN
 app.post("/login", async (req, res) => {
   const { username, password } = req.body;
   const user = users.find(u => u.username === username);
@@ -32,11 +31,11 @@ app.post("/login", async (req, res) => {
   const valid = await bcrypt.compare(password, user.password);
   if (!valid) return res.status(401).json({ error: "Invalid password" });
 
-  const token = jwt.sign({ username }, SECRET);
+  const token = jwt.sign({ username }, SECRET, { expiresIn: "8h" });
   res.json({ token });
 });
 
-// SOCKET
+// SOCKET.IO SIGNALING
 io.on("connection", socket => {
   socket.on("join-room", room => {
     socket.join(room);
@@ -54,6 +53,12 @@ io.on("connection", socket => {
   socket.on("ice-candidate", ({ room, candidate }) => {
     socket.to(room).emit("ice-candidate", { candidate, from: socket.id });
   });
+
+  socket.on("disconnecting", () => {
+    const rooms = Object.keys(socket.rooms).filter(r => r !== socket.id);
+    rooms.forEach(room => socket.to(room).emit("user-left", socket.id));
+  });
 });
 
-server.listen(5000, () => console.log("✅ Server running on port 5000"));
+const PORT = process.env.PORT || 5000;
+server.listen(PORT, () => console.log(`✅ Server running on port ${PORT}`));
